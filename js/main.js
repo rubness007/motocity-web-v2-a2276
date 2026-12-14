@@ -235,6 +235,14 @@ function initMetaEvents(){
     metaTrack('ViewContent', { content_name: names[path], content_category: 'Servicio' });
   }
   document.addEventListener('click', function(e){
+    var w = e.target.closest && e.target.closest('a[href^="/wrapped-2026"]');
+    if(w){
+      var where = w.classList.contains('mc-wrapped-bar') ? 'franja' : 'footer';
+      if(typeof gtag === 'function'){ gtag('event', 'wrapped_link_click', { ubicacion: where, origen: path }); }
+      metaTrackCustom('WrappedLinkClick', { ubicacion: where, origen: path });
+    }
+  });
+  document.addEventListener('click', function(e){
     var a = e.target.closest && e.target.closest('a[href^="/contacto"]');
     if(!a) return;
     var txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
