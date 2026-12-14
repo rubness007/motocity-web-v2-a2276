@@ -108,6 +108,16 @@ src="https://www.facebook.com/tr?id=433017331768458&ev=PageView&noscript=1"
 .foot a{color:inherit;text-decoration:none}
 .foot a:focus-visible{outline:5px solid var(--main);outline-offset:8px;border-radius:6px}
 .frame{touch-action:none;-webkit-user-select:none;user-select:none}
+.snd,.close{position:absolute;top:12px;right:72px;z-index:12;width:76px;height:76px;border:0;border-radius:50%;background:rgba(10,37,71,.6);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0;transition:background .25s}
+.close{right:auto;left:72px;text-decoration:none}
+.snd svg,.close svg{width:44px;height:44px;fill:none;stroke:currentColor;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+.snd .on{display:none}.snd[aria-pressed=true] .on{display:block}.snd[aria-pressed=true] .off{display:none}
+.snd[aria-pressed=true]{background:var(--main)}
+.snd::after,.close::after{content:"";position:absolute;inset:-22px}
+.snd:focus-visible,.close:focus-visible{outline:6px solid var(--main);outline-offset:6px}
+.snd-hint{position:absolute;top:24px;right:164px;z-index:12;font:700 34px/1 var(--disp);letter-spacing:-.01em;color:#fff;background:rgba(10,37,71,.6);padding:16px 26px;border-radius:99px;pointer-events:none;animation:sndhint .6s .8s both}
+.snd-hint[hidden]{display:none}
+@keyframes sndhint{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
 .next{width:120px;height:120px;border-radius:50%;border:0;color:inherit;background:currentColor;cursor:pointer;display:grid;place-items:center;padding:0}
 .next svg{width:56px;height:56px;fill:none;stroke:var(--bgc);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 .next:focus-visible{outline:6px solid var(--main);outline-offset:6px}
@@ -143,6 +153,9 @@ src="https://www.facebook.com/tr?id=433017331768458&ev=PageView&noscript=1"
 <button type="button" class="sr" id="prev">Lámina anterior</button>
 <p class="sr" id="live" aria-live="polite"></p>
 <main class="frame" id="frame" aria-label="Motocity Wrapped 2026">
+<a class="close" id="close" href="/" aria-label="Cerrar y volver a motocity.cl"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 13l22 22M35 13L13 35"/></svg></a>
+<button type="button" class="snd" id="snd" aria-pressed="false" aria-label="Activar sonido"><svg class="off" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 18h8l10-8v28l-10-8H8z"/><path d="M33 18l10 12M43 18L33 30"/></svg><svg class="on" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 18h8l10-8v28l-10-8H8z"/><path d="M33 17a10 10 0 0 1 0 14M38 11a18 18 0 0 1 0 26"/></svg></button>
+<span class="snd-hint" id="sndHint" aria-hidden="true">Activa el sonido</span>
 <div class="track" id="track">
 
 <!-- 01 Portada -->
@@ -300,11 +313,87 @@ const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const count = (el) => { const to = +el.dataset.count, t0 = performance.now(); if (reduced) { el.textContent = fmt(to); return; } const step = (now) => { const p = Math.min(1, (now - t0) / 1200), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(to / 2 + to / 2 * e); if (p < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); };
 
-// Medición: GA4 (todos los eventos) y Meta (solo inicio, final y repetición).
 const track = (name, params, meta) => {
   if (typeof gtag === 'function') gtag('event', name, params || {});
   if (meta && typeof fbq === 'function') fbq('trackCustom', meta, params || {});
 };
+// Sonido: efectos sencillos generados en la página con Web Audio (sin archivos). Apagado por defecto;
+// el botón lo activa y se recuerda. Nunca suena antes de que la persona toque algo.
+const sndBtn = document.getElementById('snd'), sndHint = document.getElementById('sndHint');
+let soundOn = false, soundTouched = false;
+try { soundOn = localStorage.getItem('mcWrappedSound') === '1'; } catch (_) {}
+const AC = window.AudioContext || window.webkitAudioContext;
+let actx = null, master = null, bus = null;
+const ensureAudio = () => {
+  if (!AC) return null;
+  if (!actx) {
+    actx = new AC(); master = actx.createGain(); master.gain.value = .34;
+    const comp = actx.createDynamicsCompressor(); master.connect(comp); comp.connect(actx.destination);
+  }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+};
+// Cada lámina usa su propio canal: al cambiar de lámina el anterior se apaga con un fundido corto.
+const newBus = () => {
+  if (bus) { const old = bus, t = actx.currentTime; old.gain.cancelScheduledValues(t); old.gain.setValueAtTime(old.gain.value, t); old.gain.linearRampToValueAtTime(.0001, t + .06); setTimeout(() => old.disconnect(), 120); }
+  bus = actx.createGain(); bus.connect(master);
+};
+const tone = (f, at, dur, o = {}) => {
+  const t = actx.currentTime + at, osc = actx.createOscillator(), g = actx.createGain();
+  osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(o.gain ?? .5, t + (o.attack ?? .008)); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  osc.connect(g); g.connect(bus); osc.start(t); osc.stop(t + dur + .05);
+};
+const whoosh = (at = 0, len = .5) => {
+  const t = actx.currentTime + at, buf = actx.createBuffer(1, Math.ceil(actx.sampleRate * len), actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1;
+  f.frequency.setValueAtTime(350, t); f.frequency.exponentialRampToValueAtTime(2800, t + len * .85);
+  const g = actx.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.32, t + len * .25); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+  src.connect(f); f.connect(g); g.connect(bus); src.start(t); src.stop(t + len);
+};
+const pop = (at) => tone(720, at, .12, { to: 210, gain: .5 });
+const thud = (at) => tone(130, at, .2, { to: 55, gain: .6 });
+const blip = (at, f = 520) => tone(f, at, .05, { type: 'triangle', gain: .2 });
+const chime = (at) => { tone(659.25, at, .9, { gain: .28 }); tone(987.77, at + .07, .9, { gain: .2 }); };
+// Cifra que sube: tics más rápidos al inicio y más lentos al final (como el conteo), y un timbre al terminar.
+const counting = (at = .15) => { const n = 16; for (let k = 1; k <= n; k++) blip(at + (1 - Math.pow(1 - k / n, 1 / 3)) * 1.2, 380 + k * 24); chime(at + 1.25); };
+const fanfare = (at) => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, at + i * .11, .6, { type: 'triangle', gain: .28 }));
+const slideSound = (i) => {
+  if (!soundOn || !actx) return;
+  newBus();
+  const cues = {
+    0: () => { whoosh(.3, .6); pop(1.1); },
+    1: () => { whoosh(0); counting(.15); pop(.3); [0, 1, 2, 3].forEach((k) => blip(.9 + k * .08, 420 + k * 60)); },
+    2: () => { whoosh(0); counting(.15); [.15, .5, .85].forEach((d) => thud(d + .47)); },
+    3: () => { whoosh(0); for (let k = 0; k < 5; k++) blip(.9 + k * .22, 500 + k * 70); },
+    4: () => { whoosh(0); pop(.2); for (let k = 0; k < 4; k++) blip(.55 + k * .15, 460 + k * 60); },
+    5: () => { whoosh(0); pop(.2); pop(1.05); },
+    6: () => { whoosh(0); counting(.15); pop(1.05); },
+    7: () => { whoosh(0); for (let k = 0; k < 6; k++) blip(.15 + k * .12, 500 + k * 55); fanfare(1.3); },
+  };
+  (cues[i] || (() => whoosh(0)))();
+};
+const paintSound = () => {
+  sndBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  sndBtn.setAttribute('aria-label', soundOn ? 'Silenciar sonido' : 'Activar sonido');
+  sndHint.hidden = !(cur === 0 && !soundOn && !soundTouched);
+};
+document.getElementById('close').addEventListener('click', () => track('wrapped_close', { slide: cur + 1 }));
+sndBtn.addEventListener('click', () => {
+  soundOn = !soundOn; soundTouched = true;
+  try { localStorage.setItem('mcWrappedSound', soundOn ? '1' : '0'); } catch (_) {}
+  if (soundOn) { ensureAudio(); newBus(); chime(0); } else if (bus) newBus();
+  paintSound();
+  track('wrapped_sound', { estado: soundOn ? 'activado' : 'desactivado' });
+});
+// Si el sonido quedó activado de una visita anterior, el navegador lo permite recién con el primer toque.
+['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => { if (soundOn) ensureAudio(); }, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!actx) return; if (document.hidden) actx.suspend(); else if (soundOn) actx.resume(); });
+// Medición: GA4 (todos los eventos) y Meta (solo inicio, final y repetición).
+
 const live = document.getElementById('live');
 let cur = 0, start = performance.now(), raf = 0, seen = new Set(), started = false;
 const kick = () => { if (!raf && !document.hidden && cur <= 1) raf = requestAnimationFrame(tick); };
@@ -328,6 +417,8 @@ const go = (i) => {
   if (live) live.textContent = `${s.getAttribute('aria-label')}, lámina ${cur + 1} de ${N}`;
   if (cur === 0) start = performance.now();
   kick();
+  slideSound(cur);
+  paintSound();
   // eventos
   if (!started) { started = true; track('wrapped_start', {}, 'WrappedStart'); }
   else if (cur === 0 && prevCur === N - 1) { seen.clear(); track('wrapped_replay', {}, 'WrappedReplay'); }
