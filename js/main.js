@@ -272,6 +272,18 @@ function initWhatsAppClickTracking(){
   });
 }
 
+/* Asunto del correo de Netlify Forms (y página de origen, campo al final del formulario): "Cotización Motocity / (empresa)". Netlify usa el campo
+   "subject" como asunto del email de notificación. Si no hay empresa, cae al nombre. */
+function setQuoteSubject(form){
+  var pg = form.querySelector('[name="pagina_origen"]');
+  if(pg) pg.value = location.href.split('#')[0];
+  var f = form.querySelector('[name="subject"]');
+  if(!f) return;
+  var e = form.querySelector('[name="empresa"]'), n = form.querySelector('[name="nombre"]');
+  var who = ((e && e.value) || (n && n.value) || '').trim();
+  f.value = 'Cotización Motocity' + (who ? ' / ' + who : '');
+}
+
 /* Netlify Forms normally does a full-page POST + redirect on submit. We intercept it and
    submit via fetch instead so we can swap the button for an inline "gracias" message in the
    same spot, without navigating away from the page. */
@@ -285,6 +297,7 @@ function initQuoteForm(){
     var btn = area.querySelector('button');
     if(btn){ btn.disabled = true; btn.textContent = 'Enviando...'; }
 
+    setQuoteSubject(form);
     var data = new FormData(form);
     var body = new URLSearchParams(data).toString();
 
@@ -314,6 +327,7 @@ function initLandingForms(){
       var btn = form.querySelector('button');
       if(btn){ btn.disabled = true; btn.textContent = 'Enviando...'; }
 
+      setQuoteSubject(form);
       var data = new FormData(form);
       var body = new URLSearchParams(data).toString();
 
